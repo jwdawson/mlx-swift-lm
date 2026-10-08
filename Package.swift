@@ -71,8 +71,10 @@ let package = Package(
         .default(enabledTraits: ["FoundationModelsIntegration"]),
     ],
     dependencies: [
+        // 0.33.1 plus MLXFast in the Linux CPU-only (SPM_CUDA=0) build and one K/V read for a
+        // 2-8 query attention (mlx v0.32.5 + sdpa_vector_2pass_1_mma).
         .package(
-            url: "https://github.com/ml-explore/mlx-swift", .upToNextMinor(from: "0.33.1"),
+            url: "https://github.com/jwdawson/mlx-swift", revision: "8690c9a1921a1e358ea7c8d0efcaeedcaa4b3386",
             traits: [.trait(name: "JACCL", condition: .when(traits: ["JACCL"]))]
         ),
         // 602.0.0 floor: swift.org publishes signed prebuilt swift-syntax artifacts only for
