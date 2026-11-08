@@ -579,11 +579,7 @@ public final class ChatSession {
 
         /// A copy that shares no mutable state with this cache.
         func copy() -> RealizedCache {
-            let mtpContinuation = mtpDrafterContinuation.map { continuation in
-                var copied = continuation
-                copied.state.cache = continuation.state.cache.map { $0.copy() }
-                return copied
-            }
+            let mtpContinuation = mtpDrafterContinuation?.copy()
             let copiedMain = main.copy()
             var conversation = conversation
             if let checkpoints = conversation?.checkpoints {
