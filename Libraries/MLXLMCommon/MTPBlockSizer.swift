@@ -32,7 +32,17 @@ public enum MTPBlockSizing: Sendable, Hashable {
 /// draft fully at first, and again after a stretch of plain decoding lets the evidence against
 /// drafting fade. A block size it has not timed costs what the timed sizes around it suggest, and
 /// nothing when no smaller size is timed, so it times each size it could choose.
-struct MTPBlockSizer {
+/// What adaptive block sizing learned over a stream: the acceptance estimate and the round
+/// times per block size. Passing it to the next stream on the same model and drafter carries
+/// the choice over instead of timing every block size again.
+public struct MTPBlockSizingState: Sendable {
+    var sizer: MTPBlockSizer
+
+    /// The block size the next round would verify.
+    public var blockSize: Int { sizer.blockSize }
+}
+
+struct MTPBlockSizer: Sendable {
     /// The share of its weight that earlier evidence loses with each emitted token.
     private static let memory = 1.0 / 64
 
@@ -55,6 +65,8 @@ struct MTPBlockSizer {
         precondition(maximumBlockSize >= 2, "an MTP round verifies at least one draft")
         roundTimes = Array(repeating: [], count: maximumBlockSize)
     }
+
+    var maximumBlockSize: Int { roundTimes.count }
 
     /// The probability that a draft is kept when every draft before it was.
     private var acceptance: Double { (kept + 1) / (kept + rejected + 1) }

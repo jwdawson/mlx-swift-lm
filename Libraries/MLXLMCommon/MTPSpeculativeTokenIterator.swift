@@ -142,6 +142,9 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
     /// Chooses the block of each round up to `blockSize` when sizing is adaptive.
     private var blockSizer: MTPBlockSizer?
 
+    /// What adaptive sizing has learned so far, for the next stream; nil when sizing is fixed.
+    public var blockSizingState: MTPBlockSizingState? { blockSizer.map(MTPBlockSizingState.init) }
+
     private var pendingTokens = [Int]()
     /// The verifier's log probabilities for `pendingTokens`, when requested.
     private var pendingLogProbabilities = [DeferredTokenLogProbabilities]()
@@ -247,6 +250,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
         parameters: GenerateParameters,
         blockSize: Int,
         blockSizing: MTPBlockSizing = .fixed,
+        blockSizingState: MTPBlockSizingState? = nil,
         components: GenerationComponents = .init()
     ) throws {
         let kvCachePlan = try parameters.kvCachePlan()
@@ -256,6 +260,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             drafter: drafter,
             mainCacheStorage: KVCacheStorage(
                 mainCache ?? (try mainModel.newCache(parameters: parameters)), plan: kvCachePlan),
+            blockSizingState: blockSizingState,
             mainState: mainState,
             mtpContinuation: mtpContinuation,
             parameters: parameters,
@@ -269,6 +274,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
         mainModel: any LanguageModel,
         drafter: any MTPDrafterModel,
         mainCacheStorage: KVCacheStorage,
+        blockSizingState: MTPBlockSizingState? = nil,
         mainState: LMOutput.State? = nil,
         mtpContinuation: MTPDrafterContinuation? = nil,
         parameters: GenerateParameters,
@@ -345,7 +351,11 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             drafterBlockSize, Self.maximumBlockSize(for: mainCache))
         self.blockSize = effectiveBlockSize
         if blockSizing == .adaptive {
-            self.blockSizer = MTPBlockSizer(maximumBlockSize: effectiveBlockSize)
+            if let carried = blockSizingState?.sizer, carried.maximumBlockSize == effectiveBlockSize {
+                self.blockSizer = carried
+            } else {
+                self.blockSizer = MTPBlockSizer(maximumBlockSize: effectiveBlockSize)
+            }
         }
 
         // Probe by opening a round at the width rounds will actually use and discarding it,

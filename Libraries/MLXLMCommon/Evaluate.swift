@@ -3226,12 +3226,15 @@ public struct MTPRoundResult: Sendable {
     public let drafted: Int
     public let accepted: Int
     public let passthroughReason: String?
+    /// What adaptive block sizing learned this round, for the next; nil when sizing is fixed.
+    public let blockSizingState: MTPBlockSizingState?
 
     init(iterator: MTPSpeculativeTokenIterator) {
         payload = Payload(state: iterator.state, continuation: iterator.mtpDrafterContinuation)
         drafted = iterator.proposedCount
         accepted = iterator.acceptedCount
         passthroughReason = iterator.passthroughReason
+        blockSizingState = iterator.blockSizingState
     }
 }
 
@@ -3255,6 +3258,7 @@ private struct MTPRoundCollector: GeneratedTokenCollector {
 /// without a continuation aligned to it runs the round without speculation.
 /// With `.adaptive` `blockSizing`, each round verifies the block expected to emit tokens
 /// fastest, a plain step while drafting does not pay; the drafter state is kept throughout.
+/// The result's `blockSizingState`, passed to the next round, carries what sizing learned.
 /// The cache ends before the round's last generated token, so the next round's input
 /// must begin with that token (unlike the plain iterator, whose cache already holds it).
 public func generateTokensTask(
@@ -3267,6 +3271,7 @@ public func generateTokensTask(
     mtpDrafter: any MTPDrafterModel,
     blockSize: Int,
     blockSizing: MTPBlockSizing = .fixed,
+    blockSizingState: MTPBlockSizingState? = nil,
     includeStopToken: Bool = false,
     components: GenerationComponents = .init(),
     wiredMemoryTicket: WiredMemoryTicket? = nil
@@ -3281,6 +3286,7 @@ public func generateTokensTask(
         parameters: parameters,
         blockSize: blockSize,
         blockSizing: blockSizing,
+        blockSizingState: blockSizingState,
         components: components)
     return generateLoopTask(
         promptTokenCount: input.text.tokens.size,
