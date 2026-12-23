@@ -3253,6 +3253,8 @@ private struct MTPRoundCollector: GeneratedTokenCollector {
 /// finalized against `cache`, for the next round on the same cache. With an empty cache
 /// pass no continuation; a stateful drafter then starts from the prompt. A warm cache
 /// without a continuation aligned to it runs the round without speculation.
+/// With `.adaptive` `blockSizing`, each round verifies the block expected to emit tokens
+/// fastest, a plain step while drafting does not pay; the drafter state is kept throughout.
 /// The cache ends before the round's last generated token, so the next round's input
 /// must begin with that token (unlike the plain iterator, whose cache already holds it).
 public func generateTokensTask(
@@ -3264,6 +3266,7 @@ public func generateTokensTask(
     context: ModelContext,
     mtpDrafter: any MTPDrafterModel,
     blockSize: Int,
+    blockSizing: MTPBlockSizing = .fixed,
     includeStopToken: Bool = false,
     components: GenerationComponents = .init(),
     wiredMemoryTicket: WiredMemoryTicket? = nil
@@ -3277,6 +3280,7 @@ public func generateTokensTask(
         mtpContinuation: mtpContinuation,
         parameters: parameters,
         blockSize: blockSize,
+        blockSizing: blockSizing,
         components: components)
     return generateLoopTask(
         promptTokenCount: input.text.tokens.size,

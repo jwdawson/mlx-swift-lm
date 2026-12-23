@@ -15,6 +15,28 @@ struct MTPContinuationTests {
 
     // `hybrid`: a linear-attention layer before the full-attention one. `agreeable`: drafts
     // are mostly accepted; otherwise they are mostly rejected.
+    /// Adaptive sizing on the continuation entry: the drafter state survives the plain steps
+    /// it may choose, so the resumed round still matches plain greedy.
+    @Test(arguments: [true, false], [true, false])
+    func anAdaptiveResumedRoundMatchesPlainGreedy(hybrid: Bool, agreeable: Bool) async throws {
+        let fixture = try ContinuationFixture(hybrid: hybrid, agreeable: agreeable)
+        let cache = try fixture.newCache()
+        let (tokens1, round1) = try await fixture.mtpRound(
+            promptA, cache: cache, state: nil, continuation: nil, blockSize: 3, blockSizing: .adaptive)
+        #expect(round1.passthroughReason == nil)
+        let lastToken = try #require(tokens1.last)
+        let (tokens2, round2) = try await fixture.mtpRound(
+            [lastToken] + promptB, cache: cache, state: round1.state,
+            continuation: round1.continuation, blockSize: 3, blockSizing: .adaptive)
+        #expect(round2.passthroughReason == nil)
+        #expect(round2.continuation?.targetProcessedTokenCount == fixture.position(of: cache))
+
+        let plainCache = try fixture.newCache()
+        let plain1 = try await fixture.plainRound(promptA, cache: plainCache)
+        let plain2 = try await fixture.plainRound(promptB, cache: plainCache)
+        #expect(tokens1 + tokens2 == plain1 + plain2)
+    }
+
     @Test(arguments: [true, false], [true, false])
     func aResumedRoundSpeculatesAndMatchesPlainGreedy(hybrid: Bool, agreeable: Bool) async throws {
         let fixture = try ContinuationFixture(hybrid: hybrid, agreeable: agreeable)
@@ -181,12 +203,12 @@ private struct ContinuationFixture {
 
     func mtpRound(
         _ tokens: [Int], cache: [KVCache], state: LMOutput.State?,
-        continuation: MTPDrafterContinuation?
+        continuation: MTPDrafterContinuation?, blockSize: Int = 2, blockSizing: MTPBlockSizing = .fixed
     ) async throws -> ([Int], MTPRoundResult) {
         let (stream, task) = try generateTokensTask(
             input: input(tokens), cache: cache, state: state, mtpContinuation: continuation,
-            parameters: parameters, context: context, mtpDrafter: drafter, blockSize: 2,
-            includeStopToken: true)
+            parameters: parameters, context: context, mtpDrafter: drafter, blockSize: blockSize,
+            blockSizing: blockSizing, includeStopToken: true)
         let generated = await collectTokens(stream)
         return (generated, await task.value)
     }

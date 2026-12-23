@@ -246,6 +246,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
         mtpContinuation: MTPDrafterContinuation?,
         parameters: GenerateParameters,
         blockSize: Int,
+        blockSizing: MTPBlockSizing = .fixed,
         components: GenerationComponents = .init()
     ) throws {
         let kvCachePlan = try parameters.kvCachePlan()
@@ -259,6 +260,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             mtpContinuation: mtpContinuation,
             parameters: parameters,
             blockSize: blockSize,
+            blockSizing: blockSizing,
             components: components)
     }
 
