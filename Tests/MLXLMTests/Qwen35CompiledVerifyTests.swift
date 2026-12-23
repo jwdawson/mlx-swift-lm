@@ -123,10 +123,13 @@ final class Qwen35CompiledVerifyTests: XCTestCase {
                         // Reject the proposals: restore each GDN layer's
                         // checkpoint and trim the attention KV to match, so
                         // the next step continues from the restored state.
+                        // The last of the checkpoints for columns 1…split is
+                        // the state after `split` columns.
                         for cache in compiled + general {
                             if let mamba = cache as? MambaCache {
                                 XCTAssertTrue(
-                                    mamba.restoreSpeculativeCheckpoint(), "\(label) checkpoint")
+                                    mamba.restoreSpeculativeCheckpoint(rewinding: 1),
+                                    "\(label) checkpoint")
                             } else {
                                 XCTAssertEqual(cache.trim(width - split), width - split)
                             }
@@ -149,6 +152,8 @@ final class Qwen35CompiledVerifyTests: XCTestCase {
             try runSteps(dtype: dtype, batch: 1, width: 2, checkpointAfter: 1, seed: 21)
             try runSteps(dtype: dtype, batch: 2, width: 2, checkpointAfter: 1, seed: 22)
             try runSteps(dtype: dtype, batch: 1, width: 3, checkpointAfter: 2, seed: 23)
+            // A deeper draft: a checkpoint per verify column, as the fork's depth asks.
+            try runSteps(dtype: dtype, batch: 1, width: 5, checkpointAfter: 4, seed: 24)
         }
         // Quantized weights, as served: the step's matmuls run the quantized
         // kernels inside the trace.

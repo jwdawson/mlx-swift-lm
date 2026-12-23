@@ -873,17 +873,18 @@ final class Qwen35DecoderLayer: Module {
     }
 
     /// `linearLayerBody` for an MTP verification step, also returning the
-    /// recurrent checkpoint after `checkpointAfter` (0 < it < T) columns. Same
-    /// ops as the general layer path, with state passed explicitly.
+    /// recurrent checkpoints after each of the first `checkpointAfter`
+    /// (0 < it < T) columns. Same ops as the general layer path, with state
+    /// passed explicitly.
     func linearLayerVerifyBody(
         x: MLXArray, convState: MLXArray, recState: MLXArray, checkpointAfter: Int
-    ) -> (MLXArray, MLXArray, MLXArray, (conv: MLXArray, recurrent: MLXArray)) {
-        let (r, newConvState, newRecState, checkpoint) = linearAttn!.forward(
+    ) -> (MLXArray, MLXArray, MLXArray, [(conv: MLXArray, recurrent: MLXArray)]) {
+        let (r, newConvState, newRecState, checkpoints) = linearAttn!.forward(
             inputLayerNorm(x), convState: convState, recState: recState, mask: nil,
             checkpointAfter: checkpointAfter)
         let h = x + r
         return (
-            h + mlpForward(postAttentionLayerNorm(h)), newConvState, newRecState, checkpoint!
+            h + mlpForward(postAttentionLayerNorm(h)), newConvState, newRecState, checkpoints
         )
     }
 
@@ -1168,8 +1169,8 @@ public class Qwen35TextModelInner: Module {
     var compiledVerifySegmentCount: Int { verifySegments.compiledCount }
 
     /// `segmentBody` for a `[B, T]` verification step. Each GDN layer emits
-    /// `[newConvState, newRecState, checkpointConv, checkpointRec]`, the
-    /// checkpoint being the state after the first `checkpointAfter` columns.
+    /// `[newConvState, newRecState]` followed by `[checkpointConv,
+    /// checkpointRec]` for the state after each of columns 1…`checkpointAfter`.
     private func verifySegmentBody(
         at index: Int, checkpointAfter: Int, _ args: [MLXArray]
     ) -> [MLXArray] {
@@ -1184,12 +1185,13 @@ public class Qwen35TextModelInner: Module {
         var states: [MLXArray] = []
         for (i, layerIndex) in segment.linearLayers.enumerated() {
             let slot = segment.stateInputOffset + 2 * i
-            let (out, newConvState, newRecState, checkpoint) = layers[layerIndex]
+            let (out, newConvState, newRecState, checkpoints) = layers[layerIndex]
                 .linearLayerVerifyBody(
                     x: hiddenStates, convState: args[slot], recState: args[slot + 1],
                     checkpointAfter: checkpointAfter)
             hiddenStates = out
-            states += [newConvState, newRecState, checkpoint.conv, checkpoint.recurrent]
+            states += [newConvState, newRecState]
+            for checkpoint in checkpoints { states += [checkpoint.conv, checkpoint.recurrent] }
         }
 
         if let pre = segment.attentionPreLayer {
@@ -1259,23 +1261,29 @@ public class Qwen35TextModelInner: Module {
             let outputs = verifySegments(self, at: segmentIndex, checkpointAfter: split, args)
 
             carry = outputs[0]
+            // Per GDN layer: the new conv and recurrent states, then one
+            // checkpoint pair per column 1…split, as the general path saves them.
+            let stride = 2 + 2 * split
             for (i, layerIndex) in segment.linearLayers.enumerated() {
                 let mambaCache = mambaCaches[layerIndex]!
-                let base = 1 + 4 * i
+                let base = 1 + stride * i
                 mambaCache[0] = outputs[base]
                 mambaCache[1] = outputs[base + 1]
-                mambaCache.saveSpeculativeCheckpoint(
-                    convState: outputs[base + 2],
-                    recurrentState: outputs[base + 3],
-                    advancedBy: split)
+                mambaCache.discardSpeculativeCheckpoint()
+                for position in 0 ..< split {
+                    mambaCache.saveSpeculativeCheckpoint(
+                        convState: outputs[base + 2 + 2 * position],
+                        recurrentState: outputs[base + 3 + 2 * position],
+                        advancedBy: position + 1)
+                }
                 mambaCache.advance(width)
             }
 
             pendingAttention = []
             if let pre = segment.attentionPreLayer {
-                // Four outputs per GDN layer here, not the decode schedule's
-                // two, so `attentionOutputOffset` does not apply.
-                let head = 1 + 4 * segment.linearLayers.count
+                // `stride` outputs per GDN layer here, not the decode
+                // schedule's two, so `attentionOutputOffset` does not apply.
+                let head = 1 + stride * segment.linearLayers.count
                 let attention = layers[pre].attentionCacheStep(
                     queries: outputs[head], keys: outputs[head + 2],
                     values: outputs[head + 3], cache: cache[pre]!, mask: faMask)
